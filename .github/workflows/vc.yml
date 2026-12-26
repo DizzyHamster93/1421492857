@@ -47,7 +47,7 @@ jobs:
             });
             if (lines.length > 10) lines.splice(10, lines.length, `and ${all.length - 10} more`);
             if (lines.length === 0) lines.push("No VC servers right now");
-            lines.push(`Updated <t:${Math.floor(Date.now() / 1000)}:R>`);
+            lines.push(`Updated <t:${Math.ceil(Date.now() / 1000) + 1}:R>`);
             return { title: "Da Hood VC Servers", description: lines.join("\n"), color: MINE };
           }
 
@@ -84,14 +84,16 @@ jobs:
             const end = Date.now() + 285000;
             while (true) {
               let next = 30;
+              const began = Date.now();
               try {
                 next = await once();
               } catch {
                 console.log("Couldn't connect, trying again");
               }
               if (next === null) throw new Error("The Discord message or webhook was deleted");
-              if (Date.now() + next * 1000 > end) return;
-              await wait(next * 1000);
+              const pause = Math.max(next * 1000 - (Date.now() - began), 1000);
+              if (Date.now() + pause > end) return;
+              await wait(pause);
             }
           }
 
