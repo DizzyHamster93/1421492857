@@ -86,7 +86,7 @@ jobs:
               return 60;
             }
             if (old) await remove(old);
-            console.log("New message sent, old one deleted");
+            console.log("New message sent");
             return 20;
           }
 
@@ -112,7 +112,12 @@ jobs:
             }
             const list = await servers();
             if (list === null) return 45;
-            return swap(card(list, embed.description || ""), msg ? id : null);
+            const next = card(list, embed.description || "");
+            if (!msg) return swap(next, null);
+            const sent = await send("PATCH", `/messages/${id}`, { embeds: [next], allowed_mentions: { parse: [] } });
+            if (!sent.ok && (await sent.json().catch(() => ({}))).code === 30046) return swap(next, id);
+            console.log(sent.ok ? `Updated, ${list.length} servers` : "Discord said " + sent.status);
+            return sent.ok ? 20 : 60;
           }
 
           async function main() {
