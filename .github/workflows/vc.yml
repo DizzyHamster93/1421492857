@@ -48,7 +48,7 @@ jobs:
             if (lines.length > 10) lines.splice(10, lines.length, `and ${all.length - 10} more`);
             if (lines.length === 0) lines.push("No VC servers right now");
             else lines.unshift(`Total players: ${all.reduce((n, s) => n + s.playing, 0)}\n`);
-            lines.push(`Updated <t:${Math.ceil(Date.now() / 1000) + 1}:R>`);
+            lines.push(`Updated <t:${Math.round(Date.now() / 1000)}:R>`);
             return { title: "Da Hood VC Servers", description: lines.join("\n"), color: MINE };
           }
 
