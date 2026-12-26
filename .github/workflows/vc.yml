@@ -52,8 +52,6 @@ jobs:
             return { title: "Da Hood VC Servers", description: lines.join("\n"), color: MINE };
           }
 
-          const LIFE = 300000;
-          const born = (id) => Number(BigInt(id) >> 22n) + 1420070400000;
           const send = (method, path, body) => fetch(HOOK + path, {
             method,
             headers: body ? { "Content-Type": "application/json" } : {},
@@ -88,7 +86,7 @@ jobs:
               return 60;
             }
             if (old) await remove(old);
-            console.log("New message sent");
+            console.log("New message sent, old one deleted");
             return 20;
           }
 
@@ -114,11 +112,7 @@ jobs:
             }
             const list = await servers();
             if (list === null) return 45;
-            const next = card(list, embed.description || "");
-            if (!msg || Date.now() - born(id) >= LIFE) return swap(next, msg ? id : null);
-            const sent = await send("PATCH", `/messages/${id}`, { embeds: [next], allowed_mentions: { parse: [] } });
-            console.log(sent.ok ? `Updated, ${list.length} servers` : "Discord said " + sent.status);
-            return sent.ok ? 20 : 60;
+            return swap(card(list, embed.description || ""), msg ? id : null);
           }
 
           async function main() {
