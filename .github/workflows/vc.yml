@@ -144,6 +144,8 @@ jobs:
             const next = card(list, embed.description || last);
             last = next.description;
             if (!msg) return swap(next, null);
+            const sentAt = Number(BigInt(id) >> 22n) + 1420070400000;
+            if (Math.floor(sentAt / 86400000) < Math.floor(Date.now() / 86400000)) return swap(next, id);
             const sent = await send("PATCH", `/messages/${id}`, { embeds: [next], allowed_mentions: { parse: [] } });
             if (!sent.ok && (await sent.json().catch(() => ({}))).code === 30046) return swap(next, id);
             console.log(sent.ok ? `Updated, ${list.length} servers` : "Discord said " + sent.status);
