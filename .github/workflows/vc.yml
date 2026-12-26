@@ -37,7 +37,7 @@ jobs:
 
           function stats(total, old) {
             const now = Math.round(Date.now() / 1000), day = Math.floor(now / 86400);
-            const seen = /Average today: \d+([\u200b\u200c\u200d\u2060]{38})\nHighest today: (\d+), recorded <t:(\d+):R>/.exec(old);
+            const seen = /Average today: \d+([\u200b\u200c\u200d\u2060]{38})\nHighest today: (\d+), (?:recorded )?<t:(\d+):R>/.exec(old);
             const at = /Updated <t:(\d+):R>/.exec(old);
             let st = null;
             if (seen && at) {
@@ -55,7 +55,7 @@ jobs:
             }
             const digits = String(st.day).padStart(5, "0") + String(Math.round(st.avg * 100000)).padStart(9, "0") + String(st.secs).padStart(5, "0");
             const hidden = [...digits].map((d) => MARKS[d >> 2] + MARKS[d & 3]).join("");
-            return "Average today: " + Math.round(st.avg) + hidden + "\nHighest today: " + st.peak + ", recorded <t:" + st.peakAt + ":R>";
+            return "Average today: " + Math.round(st.avg) + hidden + "\nHighest today: " + st.peak + ", <t:" + st.peakAt + ":R>";
           }
 
           function card(list, old) {
