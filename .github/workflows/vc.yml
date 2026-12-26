@@ -78,7 +78,7 @@ jobs:
             if (count === null) lines.push("No VC servers right now" + (today ? `\n\n${today}\n` : ""));
             else lines.unshift(`Total players: ${count}\n${today}\n`);
             lines.push(`Updated <t:${Math.round(Date.now() / 1000)}:R>`);
-            return { title: "Da Hood VC Servers", description: lines.join("\n"), color: MINE };
+            return { title: "vc servers", description: lines.join("\n"), color: MINE };
           }
 
           const send = (method, path, body) => fetch(HOOK + path, {
