@@ -15,12 +15,15 @@ jobs:
       - name: Update the Discord message
         env:
           VC_WEBHOOK: ${{ secrets.VC_WEBHOOK }}
+          VC_PLAYERS_WEBHOOK: ${{ secrets.VC_PLAYERS_WEBHOOK }}
           VC_MESSAGE: "1586435194150195302"
         shell: node {0}
         run: |
           const PLACE = "7213786345";
-          const HOOK = (process.env.VC_WEBHOOK || "").trim().replace(/\/+$/, "");
-          const MESSAGE = process.env.VC_MESSAGE;
+          const tidy = (x) => (x || "").trim().replace(/\/+$/, "");
+          const LINK = /^https:\/\/([a-z]+\.)?discord(app)?\.com\/api\/webhooks\/\d+\/[\w-]+$/;
+          const main = { hook: tidy(process.env.VC_WEBHOOK), name: "vc servers", first: process.env.VC_MESSAGE, old: "" };
+          const crowd = { hook: tidy(process.env.VC_PLAYERS_WEBHOOK), name: "vc players", at: 0 };
           const MINE = 0x5865f3;
           const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -32,116 +35,169 @@ jobs:
             return null;
           }
 
-          function card(list, old) {
+          function named(list, old) {
             const city = {};
             for (const m of old.matchAll(/\*\*(.+?)\*\*[^*]*?gameInstanceId=([0-9a-f-]+)/gi)) city[m[2]] = m[1].replace(/ \d+$/, "");
             const all = list.map((s) => ({ id: s.id, city: city[s.id] || "Unknown", playing: s.playing || 0, most: s.maxPlayers || 60 }));
             all.sort((a, b) => (a.city < b.city ? -1 : a.city > b.city ? 1 : a.id < b.id ? -1 : 1));
             const total = {}, used = {};
             for (const s of all) total[s.city] = (total[s.city] || 0) + 1;
-            const lines = all.map((s) => {
+            for (const s of all) {
               used[s.city] = (used[s.city] || 0) + 1;
-              const name = total[s.city] > 1 ? `${s.city} ${used[s.city]}` : s.city;
-              const link = `https://www.roblox.com/games/start?placeId=${PLACE}&gameInstanceId=${s.id}`;
+              s.name = total[s.city] > 1 ? `${s.city} ${used[s.city]}` : s.city;
+              s.link = `https://www.roblox.com/games/start?placeId=${PLACE}&gameInstanceId=${s.id}`;
+              s.count = `${s.playing}/${s.most} players${s.playing >= s.most ? " (full)" : ""}`;
+            }
+            return all;
+          }
+
+          const sum = (all) => all.reduce((n, s) => n + s.playing, 0);
+          const stamp = () => `Updated <t:${Math.round(Date.now() / 1000)}:R>`;
+
+          function card(list, old) {
+            const all = named(list, old);
+            const lines = all.map((s) => {
               const code = `game:GetService("TeleportService"):TeleportToPlaceInstance(${PLACE}, "${s.id}", game:GetService("Players").LocalPlayer)`;
-              return `**${name}**\n${s.playing}/${s.most} players${s.playing >= s.most ? " (full)" : ""}\n[Join](${link})\n\`\`\`lua\n${code}\n\`\`\``;
+              return `**${s.name}**\n${s.count}\n[Join](${s.link})\n\`\`\`lua\n${code}\n\`\`\``;
             });
             if (lines.length > 10) lines.splice(10, lines.length, `and ${all.length - 10} more`);
             if (lines.length === 0) lines.push("No VC servers right now");
-            else lines.unshift(`Total players: ${all.reduce((n, s) => n + s.playing, 0)}\n`);
-            lines.push(`Updated <t:${Math.round(Date.now() / 1000)}:R>`);
+            else lines.unshift(`Total players: ${sum(all)}\n`);
+            lines.push(stamp());
             return { title: "Da Hood VC Servers", description: lines.join("\n"), color: MINE };
           }
 
-          const send = (method, path, body) => fetch(HOOK + path, {
+          main.make = (list, embeds) => {
+            const next = card(list, (embeds[0] && embeds[0].description) || main.old);
+            main.old = next.description;
+            return [next];
+          };
+
+          crowd.make = (list, embeds) => {
+            const kept = {};
+            for (const e of embeds) {
+              const id = /gameInstanceId=([0-9a-f-]+)/i.exec(e.url || "");
+              const text = (e.description || "").split("\n\n").slice(1).join("\n\n");
+              if (id && text) kept[id[1]] = text;
+            }
+            const all = named(list, main.old);
+            let size = 300;
+            const out = all.slice(0, 9).map((s) => {
+              let names = kept[s.id] || "No names yet";
+              if (size + names.length > 5600) names = "Too many names to fit";
+              size += names.length + 80;
+              return { title: s.name, url: s.link, description: `${s.count}\n\n${names}`, color: MINE };
+            });
+            return [{ title: "Da Hood VC Players", description: `Total players: ${sum(all)}\n${stamp()}`, color: MINE }, ...out];
+          };
+
+          const send = (job, method, path, body) => fetch(job.hook + path, {
             method,
             headers: body ? { "Content-Type": "application/json" } : {},
             body: body ? JSON.stringify(body) : undefined,
           });
 
-          async function remove(id) {
+          async function remove(job, id) {
             for (let i = 0; i < 4; i++) {
               if (i > 0) await wait(3000);
               try {
-                const r = await send("DELETE", `/messages/${id}`);
+                const r = await send(job, "DELETE", `/messages/${id}`);
                 if (r.ok || r.status === 404) return;
               } catch {}
             }
             console.log("Couldn't delete a message");
           }
 
-          async function swap(embed, old) {
-            const r = await send("POST", "?wait=true", { username: "vc servers", flags: 4096, embeds: [embed], allowed_mentions: { parse: [] } });
+          async function swap(job, embeds, old) {
+            const r = await send(job, "POST", "?wait=true", { username: job.name, flags: 4096, embeds, allowed_mentions: { parse: [] } });
             if (!r.ok) {
-              console.log("Discord said " + r.status);
+              console.log(`${job.name}: Discord said ${r.status}`);
               return 60;
             }
             const id = (await r.json()).id;
             let saved = false;
             try {
-              saved = (await send("PATCH", "", { name: `vc servers ${id}` })).ok;
+              saved = (await send(job, "PATCH", "", { name: `${job.name} ${id}` })).ok;
             } catch {}
             if (!saved) {
               console.log("Couldn't save the new message, taking it back");
-              await remove(id);
+              await remove(job, id);
               return 60;
             }
-            if (old) await remove(old);
-            console.log("New message sent");
+            if (old) await remove(job, old);
+            console.log(`${job.name}: new message sent`);
             return 20;
           }
 
-          async function once() {
-            const hook = await fetch(HOOK);
+          async function once(job, servers) {
+            const hook = await fetch(job.hook);
             if (hook.status === 404 || hook.status === 401) return null;
             if (!hook.ok) {
-              console.log("Discord said " + hook.status);
+              console.log(`${job.name}: Discord said ${hook.status}`);
               return 60;
             }
             const kept = /(\d{17,20})$/.exec((await hook.json()).name || "");
-            const id = kept ? kept[1] : MESSAGE;
-            const got = await fetch(`${HOOK}/messages/${id}`);
-            if (!got.ok && got.status !== 404) {
-              console.log("Discord said " + got.status);
-              return 60;
+            const id = kept ? kept[1] : job.first;
+            let msg = null;
+            if (id) {
+              const got = await fetch(`${job.hook}/messages/${id}`);
+              if (!got.ok && got.status !== 404) {
+                console.log(`${job.name}: Discord said ${got.status}`);
+                return 60;
+              }
+              if (got.ok) msg = await got.json();
             }
-            const msg = got.ok ? await got.json() : null;
-            const embed = (msg && msg.embeds && msg.embeds[0]) || {};
-            if (msg && embed.color !== MINE && Date.now() - Date.parse(msg.edited_timestamp || msg.timestamp) < 60000) {
-              console.log("The script is already updating it");
+            const embeds = (msg && msg.embeds) || [];
+            if (job === main && embeds[0]) main.old = embeds[0].description || main.old;
+            if (embeds[0] && embeds[0].color !== MINE && Date.now() - Date.parse(msg.edited_timestamp || msg.timestamp) < 60000) {
+              console.log(`${job.name}: the script is already updating it`);
               return 30;
             }
             const list = await servers();
             if (list === null) return 45;
-            const next = card(list, embed.description || "");
-            if (!msg) return swap(next, null);
-            const sent = await send("PATCH", `/messages/${id}`, { embeds: [next], allowed_mentions: { parse: [] } });
-            if (!sent.ok && (await sent.json().catch(() => ({}))).code === 30046) return swap(next, id);
-            console.log(sent.ok ? `Updated, ${list.length} servers` : "Discord said " + sent.status);
+            const next = job.make(list, embeds);
+            if (!msg) return swap(job, next, null);
+            const sent = await send(job, "PATCH", `/messages/${id}`, { embeds: next, allowed_mentions: { parse: [] } });
+            if (!sent.ok && (await sent.json().catch(() => ({}))).code === 30046) return swap(job, next, id);
+            console.log(`${job.name}: ` + (sent.ok ? `updated, ${list.length} servers` : `Discord said ${sent.status}`));
             return sent.ok ? 20 : 60;
           }
 
-          async function main() {
-            if (!/^https:\/\/([a-z]+\.)?discord(app)?\.com\/api\/webhooks\/\d+\/[\w-]+$/.test(HOOK)) {
-              throw new Error("The VC_WEBHOOK secret is missing or isn't a Discord webhook link");
-            }
+          async function run() {
+            if (!LINK.test(main.hook)) throw new Error("The VC_WEBHOOK secret is missing or isn't a Discord webhook link");
+            let players = LINK.test(crowd.hook) && crowd.hook !== main.hook;
+            if (!players) console.log("No VC_PLAYERS_WEBHOOK secret, so only the servers card is updated");
             const end = Date.now() + 285000;
             while (true) {
               let next = 30;
               const began = Date.now();
+              let asked;
+              const list = async () => (asked === undefined ? (asked = await servers()) : asked);
               try {
-                next = await once();
+                next = await once(main, list);
               } catch {
                 console.log("Couldn't connect, trying again");
               }
               if (next === null) throw new Error("The Discord webhook was deleted");
+              if (players && Date.now() >= crowd.at) {
+                try {
+                  const after = await once(crowd, list);
+                  if (after === null) {
+                    players = false;
+                    console.log("The players webhook was deleted");
+                  } else if (after > 20) crowd.at = began + after * 1000 - 500;
+                } catch {
+                  console.log("Couldn't connect, trying again");
+                }
+                if (asked === null) next = Math.max(next, 45);
+              }
               const pause = Math.max(next * 1000 - (Date.now() - began), 1000);
               if (Date.now() + pause > end) return;
               await wait(pause);
             }
           }
 
-          main().catch((e) => {
+          run().catch((e) => {
             console.log(e.message);
             process.exitCode = 1;
           });
