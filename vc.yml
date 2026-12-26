@@ -1,0 +1,87 @@
+name: VC servers
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: vc-servers
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Update the Discord message
+        env:
+          VC_WEBHOOK: ${{ secrets.VC_WEBHOOK }}
+          VC_MESSAGE: "1586422362461708391"
+        shell: node {0}
+        run: |
+          const PLACE = "7213786345";
+          const HOOK = (process.env.VC_WEBHOOK || "").trim().replace(/\/+$/, "");
+          const MESSAGE = process.env.VC_MESSAGE;
+          const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+          async function servers() {
+            for (let i = 0; i < 3; i++) {
+              if (i > 0) await wait(25000);
+              try {
+                const r = await fetch(`https://games.roblox.com/v1/games/${PLACE}/servers/Public?sortOrder=Desc&excludeFullGames=false&limit=100`);
+                if (r.ok) {
+                  const data = (await r.json()).data;
+                  if (Array.isArray(data)) return data.filter((s) => /^[0-9a-f-]+$/i.test(s.id));
+                }
+                console.log("Roblox said " + r.status);
+              } catch {
+                console.log("Couldn't reach Roblox");
+              }
+            }
+            return null;
+          }
+
+          function card(list, old) {
+            const city = {};
+            for (const m of old.matchAll(/\*\*(.+?)\*\*[^*]*?gameInstanceId=([0-9a-f-]+)/gi)) city[m[2]] = m[1].replace(/ \d+$/, "");
+            const all = list.map((s) => ({ id: s.id, city: city[s.id] || "Unknown", playing: s.playing || 0, most: s.maxPlayers || 60 }));
+            all.sort((a, b) => (a.city < b.city ? -1 : a.city > b.city ? 1 : a.id < b.id ? -1 : 1));
+            const total = {}, used = {};
+            for (const s of all) total[s.city] = (total[s.city] || 0) + 1;
+            const lines = all.map((s) => {
+              used[s.city] = (used[s.city] || 0) + 1;
+              const name = total[s.city] > 1 ? `${s.city} ${used[s.city]}` : s.city;
+              const link = `https://www.roblox.com/games/start?placeId=${PLACE}&gameInstanceId=${s.id}`;
+              const code = `game:GetService("TeleportService"):TeleportToPlaceInstance(${PLACE}, "${s.id}", game:GetService("Players").LocalPlayer)`;
+              return `\u{1F4CD} **${name}**\n${s.playing}/${s.most} players${s.playing >= s.most ? " (full)" : ""}\n[Join](${link})\n\`\`\`lua\n${code}\n\`\`\``;
+            });
+            if (lines.length > 10) lines.splice(10, lines.length, `and ${all.length - 10} more`);
+            if (lines.length === 0) lines.push("No VC servers right now");
+            lines.push(`Updated <t:${Math.floor(Date.now() / 1000)}:R>`);
+            return { title: "Da Hood VC Servers", description: lines.join("\n"), color: 0x5865f2 };
+          }
+
+          async function main() {
+            if (!/^https:\/\/([a-z]+\.)?discord(app)?\.com\/api\/webhooks\/\d+\/[\w-]+$/.test(HOOK)) {
+              throw new Error("The VC_WEBHOOK secret is missing or isn't a Discord webhook link");
+            }
+            const url = `${HOOK}/messages/${MESSAGE}`;
+            const got = await fetch(url);
+            if (got.status === 404 || got.status === 401) throw new Error("The Discord message or webhook was deleted");
+            if (!got.ok) return console.log("Discord said " + got.status + ", trying again next time");
+            const msg = await got.json();
+            const last = Date.parse(msg.edited_timestamp || msg.timestamp);
+            if (Date.now() - last < 120000) return console.log("The script is already updating it");
+            const list = await servers();
+            if (list === null) return console.log("No list this time, left the message alone");
+            const old = (msg.embeds && msg.embeds[0] && msg.embeds[0].description) || "";
+            const sent = await fetch(url, {
+              method: "PATCH",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ embeds: [card(list, old)], allowed_mentions: { parse: [] } }),
+            });
+            console.log(sent.ok ? `Updated, ${list.length} servers` : "Discord said " + sent.status);
+          }
+
+          main().catch((e) => {
+            console.log(e.message);
+            process.exitCode = 1;
+          });
