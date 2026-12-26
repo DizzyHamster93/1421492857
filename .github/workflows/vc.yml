@@ -51,28 +51,71 @@ jobs:
             return { title: "Da Hood VC Servers", description: lines.join("\n"), color: MINE };
           }
 
+          const LIFE = 300000;
+          const born = (id) => Number(BigInt(id) >> 22n) + 1420070400000;
+          const send = (method, path, body) => fetch(HOOK + path, {
+            method,
+            headers: body ? { "Content-Type": "application/json" } : {},
+            body: body ? JSON.stringify(body) : undefined,
+          });
+
+          async function remove(id) {
+            for (let i = 0; i < 4; i++) {
+              if (i > 0) await wait(3000);
+              try {
+                const r = await send("DELETE", `/messages/${id}`);
+                if (r.ok || r.status === 404) return;
+              } catch {}
+            }
+            console.log("Couldn't delete a message");
+          }
+
+          async function swap(embed, old) {
+            const r = await send("POST", "?wait=true", { username: "vc servers", flags: 4096, embeds: [embed], allowed_mentions: { parse: [] } });
+            if (!r.ok) {
+              console.log("Discord said " + r.status);
+              return 60;
+            }
+            const id = (await r.json()).id;
+            let saved = false;
+            try {
+              saved = (await send("PATCH", "", { name: `vc servers ${id}` })).ok;
+            } catch {}
+            if (!saved) {
+              console.log("Couldn't save the new message, taking it back");
+              await remove(id);
+              return 60;
+            }
+            if (old) await remove(old);
+            console.log("New message sent");
+            return 20;
+          }
+
           async function once() {
-            const url = `${HOOK}/messages/${MESSAGE}`;
-            const got = await fetch(url);
-            if (got.status === 404 || got.status === 401) return null;
-            if (!got.ok) {
+            const hook = await fetch(HOOK);
+            if (hook.status === 404 || hook.status === 401) return null;
+            if (!hook.ok) {
+              console.log("Discord said " + hook.status);
+              return 60;
+            }
+            const kept = /(\d{17,20})$/.exec((await hook.json()).name || "");
+            const id = kept ? kept[1] : MESSAGE;
+            const got = await fetch(`${HOOK}/messages/${id}`);
+            if (!got.ok && got.status !== 404) {
               console.log("Discord said " + got.status);
               return 60;
             }
-            const msg = await got.json();
-            const embed = (msg.embeds && msg.embeds[0]) || {};
-            const last = Date.parse(msg.edited_timestamp || msg.timestamp);
-            if (embed.color !== MINE && Date.now() - last < 60000) {
+            const msg = got.ok ? await got.json() : null;
+            const embed = (msg && msg.embeds && msg.embeds[0]) || {};
+            if (msg && embed.color !== MINE && Date.now() - Date.parse(msg.edited_timestamp || msg.timestamp) < 60000) {
               console.log("The script is already updating it");
               return 30;
             }
             const list = await servers();
             if (list === null) return 45;
-            const sent = await fetch(url, {
-              method: "PATCH",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ embeds: [card(list, embed.description || "")], allowed_mentions: { parse: [] } }),
-            });
+            const next = card(list, embed.description || "");
+            if (!msg || Date.now() - born(id) >= LIFE) return swap(next, msg ? id : null);
+            const sent = await send("PATCH", `/messages/${id}`, { embeds: [next], allowed_mentions: { parse: [] } });
             console.log(sent.ok ? `Updated, ${list.length} servers` : "Discord said " + sent.status);
             return sent.ok ? 20 : 60;
           }
@@ -90,7 +133,7 @@ jobs:
               } catch {
                 console.log("Couldn't connect, trying again");
               }
-              if (next === null) throw new Error("The Discord message or webhook was deleted");
+              if (next === null) throw new Error("The Discord webhook was deleted");
               const pause = Math.max(next * 1000 - (Date.now() - began), 1000);
               if (Date.now() + pause > end) return;
               await wait(pause);
