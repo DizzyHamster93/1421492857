@@ -51,7 +51,7 @@ jobs:
               const name = total[s.city] > 1 ? `${s.city} ${used[s.city]}` : s.city;
               const link = `https://www.roblox.com/games/start?placeId=${PLACE}&gameInstanceId=${s.id}`;
               const code = `game:GetService("TeleportService"):TeleportToPlaceInstance(${PLACE}, "${s.id}", game:GetService("Players").LocalPlayer)`;
-              return `\u{1F4CD} **${name}**\n${s.playing}/${s.most} players${s.playing >= s.most ? " (full)" : ""}\n[Join](${link})\n\`\`\`lua\n${code}\n\`\`\``;
+              return `**${name}**\n${s.playing}/${s.most} players${s.playing >= s.most ? " (full)" : ""}\n[Join](${link})\n\`\`\`lua\n${code}\n\`\`\``;
             });
             if (lines.length > 10) lines.splice(10, lines.length, `and ${all.length - 10} more`);
             if (lines.length === 0) lines.push("No VC servers right now");
