@@ -74,7 +74,7 @@ jobs:
               body: JSON.stringify({ embeds: [card(list, embed.description || "")], allowed_mentions: { parse: [] } }),
             });
             console.log(sent.ok ? `Updated, ${list.length} servers` : "Discord said " + sent.status);
-            return sent.ok ? 21 : 60;
+            return sent.ok ? 20 : 60;
           }
 
           async function main() {
