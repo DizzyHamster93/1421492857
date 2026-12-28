@@ -32,7 +32,47 @@ jobs:
             return null;
           }
 
-          let last = "";
+          let last = "", empty = 0, askAt = 0;
+          const known = { "0a6c1ad4-fa30-4e5c-b380-2990d9a43f7d": "Los Angeles" };
+          const places = {};
+
+          function recall(old) {
+            for (const m of old.matchAll(/\*\*(.+?)\*\*[^*]*?gameInstanceId=([0-9a-f-]+)/gi)) {
+              const name = m[1].replace(/ \d+$/, "");
+              if (name !== "Unknown") known[m[2]] = name;
+            }
+          }
+
+          async function get(url) {
+            const r = await fetch(url, { signal: AbortSignal.timeout(5000) });
+            if (!r.ok) throw new Error("status " + r.status);
+            return r.json();
+          }
+
+          async function place(ip) {
+            if (places[ip]) return places[ip];
+            const zone = String((await get("http://ip-api.com/json/" + ip + "?fields=timezone")).timezone || "");
+            const name = zone.includes("/") ? zone.split("/").pop().replace(/_/g, " ") : "";
+            if (/^[a-z][a-z' -]{1,29}$/i.test(name)) places[ip] = name;
+            return places[ip];
+          }
+
+          async function locate(list) {
+            const ids = list.map((s) => s.id).filter((id) => !known[id]).slice(0, 20);
+            if (!ids.length || Date.now() < askAt) return;
+            askAt = Date.now() + 55000;
+            try {
+              const found = (await get("https://apis.rovalra.com/v1/server_details?place_id=" + PLACE + "&server_ids=" + ids.join(","))).servers;
+              for (const s of Array.isArray(found) ? found : []) {
+                if (!ids.includes(s.server_id) || !/^\d{1,3}(\.\d{1,3}){3}$/.test(s.ip_address || "")) continue;
+                const name = await place(s.ip_address);
+                if (name) known[s.server_id] = name;
+              }
+            } catch (e) {
+              console.log("Couldn't look up a location: " + e.message);
+            }
+            console.log("Locations still unknown: " + ids.filter((id) => !known[id]).length);
+          }
 
           function stats(total, old) {
             const now = Math.round(Date.now() / 1000);
@@ -44,9 +84,7 @@ jobs:
           }
 
           function card(list, old) {
-            const city = {};
-            for (const m of old.matchAll(/\*\*(.+?)\*\*[^*]*?gameInstanceId=([0-9a-f-]+)/gi)) city[m[2]] = m[1].replace(/ \d+$/, "");
-            const all = list.map((s) => ({ id: s.id, city: city[s.id] || "Unknown", playing: s.playing || 0, most: s.maxPlayers || 60 }));
+            const all = list.map((s) => ({ id: s.id, city: known[s.id] || "Unknown", playing: s.playing || 0, most: s.maxPlayers || 60 }));
             all.sort((a, b) => (a.city < b.city ? -1 : a.city > b.city ? 1 : a.id < b.id ? -1 : 1));
             const total = {}, used = {};
             for (const s of all) total[s.city] = (total[s.city] || 0) + 1;
@@ -126,7 +164,15 @@ jobs:
             }
             const list = await servers();
             if (list === null) return 45;
-            const next = card(list, embed.description || last);
+            const old = embed.description || last;
+            recall(old);
+            empty = list.length ? 0 : empty + 1;
+            if (empty > 0 && empty < 3 && old.includes("gameInstanceId=")) {
+              console.log("Roblox sent an empty list, checking again");
+              return 20;
+            }
+            await locate(list);
+            const next = card(list, old);
             last = next.description;
             if (!msg) return swap(next, null);
             const sentAt = Number(BigInt(id) >> 22n) + 1420070400000;
