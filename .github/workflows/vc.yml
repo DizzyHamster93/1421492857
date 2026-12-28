@@ -32,30 +32,15 @@ jobs:
             return null;
           }
 
-          const MARKS = ["\u200b", "\u200c", "\u200d", "\u2060"];
           let last = "";
 
           function stats(total, old) {
-            const now = Math.round(Date.now() / 1000), day = Math.floor(now / 86400);
-            const seen = /Average today: \d+([\u200b\u200c\u200d\u2060]{38})\nHighest today: (\d+), (?:recorded )?<t:(\d+):R>/.exec(old);
-            const at = /Updated <t:(\d+):R>/.exec(old);
-            let st = null;
-            if (seen && at) {
-              const got = seen[1].match(/[^]{2}/g).map((p) => MARKS.indexOf(p[0]) * 4 + MARKS.indexOf(p[1])).join("");
-              st = { day: +got.slice(0, 5), avg: +got.slice(5, 14) / 100000, secs: +got.slice(14), peak: +seen[2], peakAt: +seen[3] };
-            }
-            if (!st || st.day !== day) {
-              if (total === null) return null;
-              st = { day, avg: total, secs: 1, peak: total, peakAt: now };
-            } else if (total !== null) {
-              const dt = Math.min(Math.max(now - at[1], 0), 60);
-              st.secs = Math.min(st.secs + dt, 99999);
-              st.avg += ((total - st.avg) * dt) / Math.max(st.secs, 1);
-              if (total > st.peak) [st.peak, st.peakAt] = [total, now];
-            }
-            const digits = String(st.day).padStart(5, "0") + String(Math.round(st.avg * 100000)).padStart(9, "0") + String(st.secs).padStart(5, "0");
-            const hidden = [...digits].map((d) => MARKS[d >> 2] + MARKS[d & 3]).join("");
-            return "Average today: " + Math.round(st.avg) + hidden + "\nHighest today: " + st.peak + ", <t:" + st.peakAt + ":R>";
+            const now = Math.round(Date.now() / 1000);
+            const seen = /Highest today: (\d+), (?:recorded )?<t:(\d+):R>/.exec(old);
+            let peak = null, at = 0;
+            if (seen && Math.floor(seen[2] / 86400) === Math.floor(now / 86400)) [peak, at] = [+seen[1], +seen[2]];
+            if (total !== null && (peak === null || total > peak)) [peak, at] = [total, now];
+            return peak === null ? "" : "Highest today: " + peak + ", <t:" + at + ":R>";
           }
 
           function card(list, old) {
