@@ -34,13 +34,30 @@ jobs:
 
           let last = "", empty = 0, askAt = 0;
           const known = { "0a6c1ad4-fa30-4e5c-b380-2990d9a43f7d": "Los Angeles" };
-          const places = {};
+          const places = {}, since = {}, asked = {};
+          let fed = false;
 
           function recall(old) {
             for (const m of old.matchAll(/\*\*(.+?)\*\*[^*]*?gameInstanceId=([0-9a-f-]+)/gi)) {
               const name = m[1].replace(/ \d+$/, "");
               if (name !== "Unknown") known[m[2]] = name;
             }
+            for (const m of old.matchAll(/gameInstanceId=([0-9a-f-]+)#(a?)(\d+)/gi)) {
+              fed = true;
+              const rough = m[2] !== "", at = +m[3], s = since[m[1]];
+              if (!s || (s.rough && !rough) || (s.rough === rough && at < s.at)) since[m[1]] = { at, rough };
+            }
+          }
+
+          function notice(list) {
+            const now = Math.round(Date.now() / 1000);
+            for (const s of list) if (!since[s.id]) since[s.id] = { at: now, rough: !fed };
+            fed = true;
+          }
+
+          function uptime(s) {
+            const m = Math.max(Math.floor((Date.now() / 1000 - s.at) / 60), 0), h = Math.floor(m / 60) % 24, d = Math.floor(m / 1440);
+            return "Uptime: " + (s.rough ? "at least " : "") + (d ? `${d}d ${h}h` : h ? `${h}h ${m % 60}m` : m ? `${m}m` : "under 1m");
           }
 
           async function get(url) {
@@ -58,13 +75,17 @@ jobs:
           }
 
           async function locate(list) {
-            const ids = list.map((s) => s.id).filter((id) => !known[id]).slice(0, 20);
+            const ids = list.map((s) => s.id).filter((id) => !known[id] || since[id].rough || (asked[id] || 0) < 2).slice(0, 20);
             if (!ids.length || Date.now() < askAt) return;
             askAt = Date.now() + 55000;
+            for (const id of ids) asked[id] = (asked[id] || 0) + 1;
             try {
               const found = (await get("https://apis.rovalra.com/v1/server_details?place_id=" + PLACE + "&server_ids=" + ids.join(","))).servers;
               for (const s of Array.isArray(found) ? found : []) {
-                if (!ids.includes(s.server_id) || !/^\d{1,3}(\.\d{1,3}){3}$/.test(s.ip_address || "")) continue;
+                if (!ids.includes(s.server_id)) continue;
+                const seen = Math.round(Date.parse(s.first_seen) / 1000), mine = since[s.server_id];
+                if (seen > 1.7e9 && seen <= Date.now() / 1000 && (mine.rough || seen < mine.at)) since[s.server_id] = { at: Math.min(seen, mine.at), rough: false };
+                if (known[s.server_id] || !/^\d{1,3}(\.\d{1,3}){3}$/.test(s.ip_address || "")) continue;
                 const name = await place(s.ip_address);
                 if (name) known[s.server_id] = name;
               }
@@ -91,9 +112,9 @@ jobs:
             const lines = all.map((s) => {
               used[s.city] = (used[s.city] || 0) + 1;
               const name = total[s.city] > 1 ? `${s.city} ${used[s.city]}` : s.city;
-              const link = `https://www.roblox.com/games/start?placeId=${PLACE}&gameInstanceId=${s.id}`;
+              const link = `https://www.roblox.com/games/start?placeId=${PLACE}&gameInstanceId=${s.id}#${since[s.id].rough ? "a" : ""}${since[s.id].at}`;
               const code = `game:GetService("TeleportService"):TeleportToPlaceInstance(${PLACE}, "${s.id}", game:GetService("Players").LocalPlayer)`;
-              return `**${name}**\n${s.playing}/${s.most} players${s.playing >= s.most ? " (full)" : ""}\n[Join](${link})\n\`\`\`lua\n${code}\n\`\`\``;
+              return `**${name}**\n${s.playing}/${s.most} players${s.playing >= s.most ? " (full)" : ""}\n${uptime(since[s.id])}\n[Join](${link})\n\`\`\`lua\n${code}\n\`\`\``;
             });
             if (lines.length > 10) lines.splice(10, lines.length, `and ${all.length - 10} more`);
             const count = all.length ? all.reduce((n, s) => n + s.playing, 0) : null;
@@ -171,6 +192,7 @@ jobs:
               console.log("Roblox sent an empty list, checking again");
               return 20;
             }
+            notice(list);
             await locate(list);
             const next = card(list, old);
             last = next.description;
